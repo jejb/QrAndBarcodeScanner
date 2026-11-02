@@ -52,10 +52,6 @@ class BoardingPass(
                 if (fieldSize != 0 && text[60] != '>') {
                     return null
                 }
-                // ^ is the security marker; sometimes missing on paper passes
-                if (text.length > 60 + fieldSize && text[60+fieldSize] != '^') {
-                    return null
-                }
 
                 val name = text.slice(2..21).trim()
                 val pnr = text.slice(23..29).trim()
