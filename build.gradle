@@ -5,8 +5,7 @@ buildscript {
     repositories {
         google()
         mavenCentral()
-        maven { url "https://jitpack.io" }
-        jcenter()
+	maven { url "https://maven.aliyun.com/repository/jcenter" }
     }
     dependencies {
         classpath 'com.android.tools.build:gradle:7.0.2'
@@ -17,8 +16,8 @@ buildscript {
 allprojects {
     repositories {
         google()
-        maven { url "https://jitpack.io" }
-        jcenter()
+	mavenCentral()
+	maven { url "https://maven.aliyun.com/repository/jcenter" }
     }
 }
 
