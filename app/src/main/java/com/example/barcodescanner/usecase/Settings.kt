@@ -41,6 +41,7 @@ class Settings(private val context: Context) {
         DO_NOT_SAVE_DUPLICATES,
         SEARCH_ENGINE,
         ERROR_REPORTS,
+        LAST_INSTALL_TIME,
     }
 
     private val sharedPreferences by unsafeLazy {
@@ -128,6 +129,10 @@ class Settings(private val context: Context) {
             Logger.isEnabled = value
         }
 
+    var lastInstallTime: Long
+        get() = get(Key.LAST_INSTALL_TIME, 0L)
+        set(value) = set(Key.LAST_INSTALL_TIME, value)
+
     fun isFormatSelected(format: BarcodeFormat): Boolean {
         return sharedPreferences.getBoolean(format.name, true)
     }
@@ -149,6 +154,16 @@ class Settings(private val context: Context) {
     private fun set(key: Key, value: Int) {
         return sharedPreferences.edit()
             .putInt(key.name, value)
+            .apply()
+    }
+
+    private fun get(key: Key, default: Long): Long {
+        return sharedPreferences.getLong(key.name, default)
+    }
+
+    private fun set(key: Key, value: Long) {
+        return sharedPreferences.edit()
+            .putLong(key.name, value)
             .apply()
     }
 

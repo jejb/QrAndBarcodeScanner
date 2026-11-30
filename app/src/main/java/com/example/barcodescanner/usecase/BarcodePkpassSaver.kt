@@ -2,6 +2,7 @@ package com.example.barcodescanner.usecase
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -29,8 +30,53 @@ object BarcodePkpassSaver {
     private const val MIME_TYPE = "application/vnd.apple.pkpass"
     private const val FILE_EXTENSION = ".pkpass"
     private const val TAG = "BarcodePkpassSaver"
+    private const val DB_NAME = "airports.db"
+
+    private lateinit var settings : Settings
 
     private val DATE_FORMATTER by unsafeLazy { SimpleDateFormat("YYYY-MM-dd\'T\'HH:MMZZZZZ", Locale.ENGLISH) }
+
+    private fun copyDatabaseIfNeeded(context: Context): File {
+        val dbFile = context.getDatabasePath(DB_NAME)
+        val lastUpdate: Long = context.packageManager.getPackageInfo(
+            context.packageName, 0)
+            .lastUpdateTime
+
+        if (!::settings.isInitialized) settings = Settings.getInstance(context)
+
+        if (!dbFile.exists() || lastUpdate > settings.lastInstallTime) {
+            dbFile.parentFile?.mkdirs()
+            context.assets.open(DB_NAME).use { inputStream ->
+                dbFile.outputStream().use { outputStream ->
+                    inputStream.copyTo(outputStream)
+                }
+            }
+            settings.lastInstallTime = lastUpdate
+        }
+        return dbFile
+    }
+
+    private fun airportLookup(context: Context, code: String): Array<String?>? {
+        val dbFile = copyDatabaseIfNeeded(context)
+        var rowArray: Array<String?>? = null
+
+        val db = SQLiteDatabase.openDatabase(
+            dbFile.path,
+            null,
+            SQLiteDatabase.OPEN_READONLY
+        )
+        val query = "SELECT * FROM airport WHERE code = ? LIMIT 1"
+        db.rawQuery(query, arrayOf(code)).use { cursor ->
+            if (cursor.moveToFirst()) {
+                rowArray = Array(cursor.columnCount) { index ->
+                    cursor.getString(index)
+                }
+            }
+        }
+        db.close()
+
+        return rowArray
+    }
 
     fun saveBarcodeAsPkpass(context: Context, barcode: Barcode, uri: Array<Uri?>?): Completable {
         Log.i(TAG, "saving barcode")
@@ -45,17 +91,6 @@ object BarcodePkpassSaver {
             }
         }
     }
-
-    private fun airportTrim(name: String) : String {
-        return name.removeSuffix("Airport")
-            .removeSuffix("airport")
-            .trim()
-            .removeSuffix("International")
-            .removeSuffix("international")
-            .trim()
-    }
-
-    
 
     private fun JSONArray.label(key: String, label: String,
         value: String?) : JSONArray {
@@ -109,12 +144,24 @@ object BarcodePkpassSaver {
         return null
     }
 
-    private fun convertToJson(bp : BoardingPass): JSONObject {
+    private fun convertToJson(context: Context, bp : BoardingPass): JSONObject {
         val flight = removeLeadingZeros(bp.flight)
 	val date = Calendar.getInstance()
         var from = bp.from!!
         var to = bp.to!!
         val locations = JSONArray()
+        try {
+            val fromap = airportLookup(context, from)
+            from = fromap!![1]!!
+            to = airportLookup(context, to)!![1]!!
+            val lat = fromap[2]!!.toDouble()
+            val lon = fromap[3]!!.toDouble()
+            locations.put(JSONObject()
+                .put("lattitude", lat)
+                .put("longitude", lon)
+            )
+        } catch(e: Exception) { }
+
 	val seq = if (bp.seq.isNullOrBlank()) {
 	    null
 	} else {
@@ -144,8 +191,8 @@ object BarcodePkpassSaver {
             .put("locations", locations)
             .put("boardingPass", JSONObject()
                 .put("primaryFields", JSONArray()
-                    .label("depart", "Depart", from)
-                    .label("arrive", "Arrive", to)
+                    .label("depart", from, bp.from)
+                    .label("arrive", to, bp.to)
                 )
                 .put("secondaryFields", JSONArray()
                     .label("passenger", "", bp.name)
@@ -198,7 +245,7 @@ object BarcodePkpassSaver {
     private fun saveToDownloads(context: Context, barcode: Barcode, bp: BoardingPass, extension: String, mimeType: String, uri: Array<Uri?>?) {
         val fileName = "BoardingPass_${barcode.date}$extension"
         Log.i(TAG, "constructed filename $fileName")
-        val main = convertToJson(bp).toString()
+        val main = convertToJson(context, bp).toString()
         val out = openFileOutputStream(context, fileName, mimeType, uri)
         val zipout = ZipOutputStream(out)
         val manifest = JSONObject()
